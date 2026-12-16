@@ -1,0 +1,25 @@
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, system-ui, sans-serif;
+  background: #0b1f3a;
+  color: #f2f5f9;
+}
+
+body {
+  margin: 0;
+  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+}
+
+.update-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  padding: 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #f2f5f9;
+  color: #0b1f3a;
+  font-size: 16px;
+  font-weight: 600;
+}
