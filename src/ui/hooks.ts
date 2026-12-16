@@ -40,6 +40,8 @@ export function useRoute(): Route {
   useEffect(() => {
     const on = () => setRoute(parseRoute(location.hash));
     addEventListener("hashchange", on);
+    // Catch a navigation that happened before this listener was attached.
+    on();
     return () => removeEventListener("hashchange", on);
   }, []);
   return route;

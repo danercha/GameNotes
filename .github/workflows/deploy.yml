@@ -27,8 +27,13 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun test
       - run: bun run typecheck
+      # Browser tests on WebKit (Safari's engine): Log flow, offline, update timing (D10, D16, D17).
+      - run: bunx playwright install --with-deps webkit
+      - run: bun run e2e
       # Also fails if the e2e "pretend installed" switch leaked into the build (D16).
       - run: bun run build
+        env:
+          VITE_BUILD_ID: ${{ github.sha }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

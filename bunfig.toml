@@ -1,3 +1,4 @@
 [test]
 # Tests run outside a browser: provide an in-memory IndexedDB before any module loads Dexie.
 preload = ["fake-indexeddb/auto"]
+pathIgnorePatterns = ["e2e/**"]

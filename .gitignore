@@ -36,3 +36,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # gstack scratch files
 .gstack/tmp/
 dist-e2e
+.e2e
+test-results
+playwright-report

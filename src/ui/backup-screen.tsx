@@ -90,6 +90,7 @@ export function BackupScreen() {
 
       {status && <p>{status}</p>}
       <ErrorLine error={error} />
+      <p class="muted">App version {import.meta.env.VITE_BUILD_ID?.slice(0, 7) ?? "dev"}</p>
     </main>
   );
 }
