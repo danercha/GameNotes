@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { Lineup } from "../engine/types";
 import { store } from "../store";
 import { ErrorLine, Header, useAction } from "./common";
+import { DeleteGame } from "./delete-game";
 import { go, useLive } from "./hooks";
 import { LineupEditor } from "./lineup-editor";
 import { emptyLineup, numberLookup } from "./logic";
@@ -79,6 +80,7 @@ export function Pregame({ gameId }: { gameId: string }) {
       <LineupEditor lineup={lineup} players={active} num={num} onChange={setLineup} />
       <button class="big" disabled={!store.writable || busy} onClick={start}>Start game ▶</button>
       <ErrorLine error={error} />
+      <DeleteGame gameId={gameId} label={`vs ${info.opponent}`} />
     </main>
   );
 }

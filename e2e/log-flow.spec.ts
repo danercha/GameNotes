@@ -39,3 +39,18 @@ test("their penalty offers the power play, and taking it sets strength", async (
   await page.locator(".sheet").getByRole("button", { name: "PP" }).click();
   await expect(page.locator(".scorebar .strength")).toHaveText("PP");
 });
+
+test("a test game can be deleted after confirming", async ({ page }) => {
+  await startGame(page);
+  await goalUs(page, 17);
+
+  await page.getByRole("button", { name: "Delete this game" }).click();
+  await page.locator(".sheet").getByRole("button", { name: "Keep it" }).click();
+  await expect(score(page)).toContainText("US 1");
+
+  await page.getByRole("button", { name: "Delete this game" }).click();
+  await page.locator(".sheet").getByRole("button", { name: "Delete game" }).click();
+  await expect(page.getByRole("heading", { name: "Bench" })).toBeVisible();
+  await expect(page.getByText("vs Northside Hawks")).toHaveCount(0);
+  await expect(page.getByText("No games yet")).toBeVisible();
+});

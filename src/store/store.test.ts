@@ -88,6 +88,20 @@ describe("corrections in place (D11)", () => {
   });
 });
 
+describe("deleting a game", () => {
+  test("removes that game and its events, and leaves other games alone", async () => {
+    const store = freshStore();
+    const test1 = await store.createGame("2026-12-16", "opp");
+    const real = await store.createGame("2026-12-20", "opp");
+    await store.startGame(test1.gameId, lineup);
+    await store.startGame(real.gameId, lineup);
+    await store.deleteGame(test1.gameId);
+    expect((await store.listGames()).map((g) => g.gameId)).toEqual([real.gameId]);
+    expect(await store.listEvents(test1.gameId)).toHaveLength(0);
+    expect(await store.listEvents(real.gameId)).toHaveLength(2);
+  });
+});
+
 describe("finishing a game (D19)", () => {
   test("Final ends the game and makes its last lineup the next starting lines", async () => {
     const store = freshStore();

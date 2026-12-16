@@ -114,3 +114,6 @@ input, select, textarea {
 .box th, .box td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
 
 .update-banner { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 20; }
+
+button.danger { background: var(--bad); color: #fff; }
+button.link.danger { background: none; color: var(--bad); align-self: center; margin-top: 16px; }

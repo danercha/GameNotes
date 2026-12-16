@@ -8,6 +8,7 @@ import { ErrorLine, Header, Sheet, useAction } from "./common";
 import { go, useLive, useTick } from "./hooks";
 import { LineupEditor, SlotPicker } from "./lineup-editor";
 import { describe, numberLookup, periodActions, periodName, visibleEvents, type NumberOf } from "./logic";
+import { DeleteGame } from "./delete-game";
 import { GoalAgainstSheet, GoalForSheet, NoteSheet, PenaltyThemSheet, PenaltyUsSheet } from "./sheets";
 
 type Open =
@@ -170,6 +171,8 @@ export function GameScreen({ gameId }: { gameId: string }) {
       {state.status === "final" && <BoxScore state={state} players={players} />}
 
       <EventList events={events} num={num} writable={writable} onEdit={(e) => setOpen({ kind: e.payload.type as "NOTE", edit: e })} run={run} />
+
+      <DeleteGame gameId={gameId} label={`vs ${opponent}`} />
 
       {open?.kind === "GOAL_FOR" && (
         <GoalForSheet players={active} onIce={onIceIds} initial={editing?.payload as never} onSave={save} onClose={() => setOpen(null)} />

@@ -105,6 +105,7 @@ describe("install gate (D4)", () => {
       () => store.createGame("2026-12-20", "o"),
       () => store.startGame("g", lineup),
       () => store.finishGame("g"),
+      () => store.deleteGame("g"),
       () => store.upsertPlayers([{ number: 1, name: "A", position: "F" }]),
       () => store.setPlayerActive("p", false),
       () => store.findOrCreateOpponent("Hawks"),

@@ -166,6 +166,16 @@ export class Store {
     });
   }
 
+  /** Removes a game and all its events (e.g. a practice or test game). Other games are untouched. */
+  async deleteGame(gameId: string): Promise<void> {
+    this.assertWritable();
+    await this.db.transaction("rw", this.db.games, this.db.events, this.db.meta, async () => {
+      await this.db.events.where("gameId").equals(gameId).delete();
+      await this.db.games.delete(gameId);
+      await this.touch();
+    });
+  }
+
   // ---- roster and opponents ----------------------------------------------
 
   listPlayers(): Promise<Player[]> {
