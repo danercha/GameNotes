@@ -35,6 +35,15 @@ describe("appending events", () => {
     expect((await store.listEvents("g")).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  test("a period start is stamped with the period it starts", async () => {
+    const store = freshStore();
+    await store.startGame("g", lineup);
+    await store.appendEvents("g", [{ type: "PERIOD_END", period: 1 }]);
+    const [start2] = await store.appendEvents("g", [{ type: "PERIOD_START", period: 2 }]);
+    expect((await store.listEvents("g")).map((e) => e.period)).toEqual([1, 1, 1, 2]);
+    expect(start2!.period).toBe(2);
+  });
+
   test("events from one Log tap are written all or nothing (D7)", async () => {
     const store = freshStore();
     let seen = 0;

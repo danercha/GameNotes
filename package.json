@@ -4,10 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && bun scripts/check-no-e2e-override.ts dist",
     "preview": "vite preview",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:e2e": "vite build --mode e2e --outDir dist-e2e"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",

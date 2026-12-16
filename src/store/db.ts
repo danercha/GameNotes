@@ -29,6 +29,12 @@ interface LineTemplateRow {
   lineup: Lineup;
 }
 
+export type MetaKey = "lastWriteAt" | "lastBackupAt" | "lastBackupRemindedAt" | "preRestoreSnapshot";
+interface MetaRow {
+  key: MetaKey;
+  value: number | string;
+}
+
 export const DB_NAME = "bench";
 
 export class BenchDB extends Dexie {
@@ -37,6 +43,7 @@ export class BenchDB extends Dexie {
   games!: EntityTable<Game, "gameId">;
   lineTemplate!: EntityTable<LineTemplateRow, "key">;
   events!: EntityTable<GameEvent, "id">;
+  meta!: EntityTable<MetaRow, "key">;
 
   constructor(name = DB_NAME) {
     super(name);
@@ -49,37 +56,52 @@ export class BenchDB extends Dexie {
       lineTemplate: "key",
       events: "++id, [gameId+seq], gameId, tapId",
     });
+    // v2: backup bookkeeping (D2, D22). New table only; no data to migrate.
+    this.version(2).stores({ meta: "key" });
   }
 }
 
 export type NewEvent = Omit<GameEvent, "id">;
 
+/** Thrown for any write while the app runs in a Safari tab instead of from the Home Screen (D4). */
+export class ReadOnlyError extends Error {
+  constructor() {
+    super("Install Bench to your Home Screen to log games.");
+    this.name = "ReadOnlyError";
+  }
+}
+
 export class Store {
   constructor(
     readonly db: BenchDB,
     private now: () => number = Date.now,
+    private canWrite: () => boolean = () => true,
   ) {}
+
+  get writable(): boolean {
+    return this.canWrite();
+  }
+
+  // ---- events -------------------------------------------------------------
 
   /**
    * Writes every event from one Log tap in a single transaction: all of them or none (D7).
    * Each row gets the next seq and the game's current period.
    */
   async appendEvents(gameId: string, payloads: EventPayload[], tapId: string = crypto.randomUUID()): Promise<GameEvent[]> {
-    return this.db.transaction("rw", this.db.events, async () => {
+    this.assertWritable();
+    return this.db.transaction("rw", this.db.events, this.db.meta, async () => {
       const existing = await this.listEvents(gameId);
-      const period = replay(existing).period ?? 1;
+      let period = replay(existing).period ?? 1;
       let seq = existing.reduce((max, e) => Math.max(max, e.seq), 0);
       const wallTime = this.now();
-      const rows: NewEvent[] = payloads.map((payload) => ({
-        gameId,
-        seq: ++seq,
-        period,
-        wallTime,
-        tapId,
-        deleted: false,
-        payload,
-      }));
+      const rows: NewEvent[] = payloads.map((payload) => {
+        // A period start belongs to the period it starts.
+        if (payload.type === "PERIOD_START") period = payload.period;
+        return { gameId, seq: ++seq, period, wallTime, tapId, deleted: false, payload };
+      });
       const ids = await this.db.events.bulkAdd(rows as GameEvent[], { allKeys: true });
+      await this.touch();
       return rows.map((r, i) => ({ ...r, id: ids[i] as number }));
     });
   }
@@ -90,46 +112,123 @@ export class Store {
 
   /** Corrections change the row in place; its seq never moves (D11). */
   async editEvent(id: number, payload: EventPayload): Promise<void> {
-    await this.db.events.update(id, { payload });
+    await this.write(this.db.events, () => this.db.events.update(id, { payload }));
   }
 
   async setDeleted(id: number, deleted: boolean): Promise<void> {
-    await this.db.events.update(id, { deleted });
+    await this.write(this.db.events, () => this.db.events.update(id, { deleted }));
   }
 
   /** ✕ on an undo card deletes every event from that Log tap (D8). */
   async setTapDeleted(tapId: string, deleted: boolean): Promise<void> {
-    await this.db.events.where("tapId").equals(tapId).modify({ deleted });
+    await this.write(this.db.events, () => this.db.events.where("tapId").equals(tapId).modify({ deleted }));
   }
+
+  // ---- lineups and games --------------------------------------------------
 
   async getLineTemplate(): Promise<Lineup | null> {
     return (await this.db.lineTemplate.get("default"))?.lineup ?? null;
   }
 
   async saveLineTemplate(lineup: Lineup): Promise<void> {
-    await this.db.lineTemplate.put({ key: "default", lineup });
+    await this.write(this.db.lineTemplate, () => this.db.lineTemplate.put({ key: "default", lineup }));
   }
 
   async createGame(date: string, opponentId: string): Promise<Game> {
     const game: Game = { gameId: crypto.randomUUID(), date, opponentId };
-    await this.db.games.add(game);
+    await this.write(this.db.games, () => this.db.games.add(game));
     return game;
   }
 
-  /** "Start game": the starting lineup from the template, then period 1 (D6). */
+  listGames(): Promise<Game[]> {
+    return this.db.games.orderBy("date").reverse().toArray();
+  }
+
+  /** "Start game": the starting lineup, saved as the template too (D19), then period 1 (D6). */
   async startGame(gameId: string, lineup: Lineup): Promise<GameEvent[]> {
-    return this.appendEvents(gameId, [
-      { type: "LINEUP_SET", lineup },
-      { type: "PERIOD_START", period: 1 },
-    ]);
+    this.assertWritable();
+    return this.db.transaction("rw", this.db.events, this.db.lineTemplate, this.db.meta, async () => {
+      await this.saveLineTemplate(lineup);
+      return this.appendEvents(gameId, [
+        { type: "LINEUP_SET", lineup },
+        { type: "PERIOD_START", period: 1 },
+      ]);
+    });
   }
 
   /** "Final": ends the game and carries its last lineup over as next game's starting lines (D19). */
   async finishGame(gameId: string): Promise<void> {
-    await this.db.transaction("rw", this.db.events, this.db.lineTemplate, async () => {
+    this.assertWritable();
+    await this.db.transaction("rw", this.db.events, this.db.lineTemplate, this.db.meta, async () => {
       await this.appendEvents(gameId, [{ type: "GAME_END" }]);
       const lineup = replay(await this.listEvents(gameId)).lineup;
       if (lineup) await this.saveLineTemplate(lineup);
     });
+  }
+
+  // ---- roster and opponents ----------------------------------------------
+
+  listPlayers(): Promise<Player[]> {
+    return this.db.players.orderBy("number").toArray();
+  }
+
+  /** Adds new players and updates existing ones with the same number. */
+  async upsertPlayers(players: Omit<Player, "playerId" | "active">[]): Promise<void> {
+    await this.write(this.db.players, async () => {
+      const existing = await this.db.players.toArray();
+      const byNumber = new Map(existing.map((p) => [p.number, p]));
+      await this.db.players.bulkPut(
+        players.map((p) => ({ ...p, playerId: byNumber.get(p.number)?.playerId ?? crypto.randomUUID(), active: true })),
+      );
+    });
+  }
+
+  async setPlayerActive(playerId: PlayerId, active: boolean): Promise<void> {
+    await this.write(this.db.players, () => this.db.players.update(playerId, { active }));
+  }
+
+  listOpponents(): Promise<Opponent[]> {
+    return this.db.opponents.orderBy("name").toArray();
+  }
+
+  /** Reuses an opponent whose name or alias matches (ignoring case and spacing), else creates one. */
+  async findOrCreateOpponent(name: string): Promise<Opponent> {
+    this.assertWritable();
+    const clean = name.trim().replace(/\s+/g, " ");
+    const key = clean.toLowerCase();
+    const all = await this.db.opponents.toArray();
+    const match = all.find((o) => [o.name, ...o.aliases].some((n) => n.toLowerCase() === key));
+    if (match) return match;
+    const opponent: Opponent = { opponentId: crypto.randomUUID(), name: clean, aliases: [] };
+    await this.write(this.db.opponents, () => this.db.opponents.add(opponent));
+    return opponent;
+  }
+
+  // ---- bookkeeping --------------------------------------------------------
+
+  async getMeta(key: MetaKey): Promise<number | string | undefined> {
+    return (await this.db.meta.get(key))?.value;
+  }
+
+  async setMeta(key: MetaKey, value: number | string): Promise<void> {
+    await this.db.meta.put({ key, value });
+  }
+
+  assertWritable() {
+    if (!this.canWrite()) throw new ReadOnlyError();
+  }
+
+  private async write<T>(table: Dexie.Table, fn: () => Promise<T>): Promise<T> {
+    this.assertWritable();
+    return this.db.transaction("rw", table, this.db.meta, async () => {
+      const result = await fn();
+      await this.touch();
+      return result;
+    });
+  }
+
+  /** Records that data changed, for the backup reminder (D22). */
+  private touch() {
+    return this.db.meta.put({ key: "lastWriteAt", value: this.now() });
   }
 }
