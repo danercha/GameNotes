@@ -88,6 +88,38 @@ describe("corrections in place (D11)", () => {
   });
 });
 
+describe("voice fix-ups", () => {
+  test("'It's a note' swaps a tap's events for the note in one go", async () => {
+    const store = freshStore();
+    await store.appendEvents("g", [{ type: "GOAL_AGAINST", oppNumber: 22 }], "tap-1");
+    await store.replaceTap("g", "tap-1", [{ type: "OPP_NOTE", text: "Their 22 scored" }]);
+    const state = replay(await store.listEvents("g"));
+    expect(state.score.them).toBe(0);
+    expect(state.oppNotes.map((e) => e.payload)).toEqual([{ type: "OPP_NOTE", text: "Their 22 scored" }]);
+  });
+
+  test("#23? can be pointed at a roster player, in this game only", async () => {
+    const store = freshStore();
+    const goal23 = { type: "GOAL_FOR" as const, scorer: { unknownNumber: 23 }, assists: [{ unknownNumber: 23 }] };
+    await store.appendEvents("g", [goal23, { type: "PENALTY_US", player: { unknownNumber: 23 }, infraction: "hooking", minutes: 2 }]);
+    await store.appendEvents("other", [goal23]);
+    await store.resolveUnknownNumber("g", 23, "p32");
+    const state = replay(await store.listEvents("g"));
+    expect(state.unknownNumbers).toEqual([]);
+    expect(state.players.p32).toMatchObject({ goals: 1, assists: 1, pim: 2 });
+    expect(replay(await store.listEvents("other")).unknownNumbers).toHaveLength(1);
+  });
+
+  test("#23? can add a new player to the roster and credit them", async () => {
+    const store = freshStore();
+    await store.appendEvents("g", [{ type: "GOAL_FOR", scorer: { unknownNumber: 23 }, assists: [] }]);
+    await store.resolveUnknownNumber("g", 23, { name: "Call-up", position: "F" });
+    const [player] = await store.listPlayers();
+    expect(player).toMatchObject({ number: 23, name: "Call-up", active: true });
+    expect(replay(await store.listEvents("g")).players[player!.playerId]!.goals).toBe(1);
+  });
+});
+
 describe("deleting a game", () => {
   test("removes that game and its events, and leaves other games alone", async () => {
     const store = freshStore();

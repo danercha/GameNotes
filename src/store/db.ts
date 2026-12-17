@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from "dexie";
 import { replay } from "../engine/replay";
 import type { EventPayload, GameEvent, Lineup, PlayerId } from "../engine/types";
+import { replaceUnknown } from "../engine/refs";
 
 export interface Player {
   playerId: PlayerId;
@@ -122,6 +123,37 @@ export class Store {
   /** ✕ on an undo card deletes every event from that Log tap (D8). */
   async setTapDeleted(tapId: string, deleted: boolean): Promise<void> {
     await this.write(this.db.events, () => this.db.events.where("tapId").equals(tapId).modify({ deleted }));
+  }
+
+  /** "It's a note" on an undo card: that tap's events are deleted and the note added, together. */
+  async replaceTap(gameId: string, tapId: string, payloads: EventPayload[]): Promise<GameEvent[]> {
+    this.assertWritable();
+    return this.db.transaction("rw", this.db.events, this.db.meta, async () => {
+      await this.db.events.where("tapId").equals(tapId).modify({ deleted: true });
+      return this.appendEvents(gameId, payloads);
+    });
+  }
+
+  /**
+   * The "#23?" fix-up: points every slot for that number in this game at a roster
+   * player, adding the player first when given a name.
+   */
+  async resolveUnknownNumber(gameId: string, number: number, who: PlayerId | Omit<Player, "playerId" | "active" | "number">): Promise<void> {
+    this.assertWritable();
+    await this.db.transaction("rw", this.db.players, this.db.events, this.db.meta, async () => {
+      let playerId: PlayerId;
+      if (typeof who === "string") playerId = who;
+      else {
+        if (await this.db.players.where("number").equals(number).first()) throw new Error(`#${number} is already on the roster.`);
+        playerId = crypto.randomUUID();
+        await this.db.players.add({ ...who, number, playerId, active: true });
+      }
+      for (const e of await this.listEvents(gameId)) {
+        const payload = replaceUnknown(e.payload, number, playerId);
+        if (payload !== e.payload) await this.db.events.update(e.id, { payload });
+      }
+      await this.touch();
+    });
   }
 
   // ---- lineups and games --------------------------------------------------

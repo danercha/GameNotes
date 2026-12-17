@@ -10,6 +10,7 @@ import { LineupEditor, SlotPicker } from "./lineup-editor";
 import { describe, numberLookup, periodActions, periodName, visibleEvents, type NumberOf } from "./logic";
 import { DeleteGame } from "./delete-game";
 import { GoalAgainstSheet, GoalForSheet, NoteSheet, PenaltyThemSheet, PenaltyUsSheet } from "./sheets";
+import { keepSayFocus, NeedsReview, SayBox, UndoCard, UnknownNumbers } from "./say-box";
 
 type Open =
   | { kind: "GOAL_FOR" | "GOAL_AGAINST" | "PENALTY_US" | "PENALTY_THEM" | "NOTE"; edit?: GameEvent }
@@ -24,7 +25,7 @@ export function GameScreen({ gameId }: { gameId: string }) {
   }, [gameId]);
 
   const [open, setOpen] = useState<Open | null>(null);
-  const [undo, setUndo] = useState<GameEvent[] | null>(null);
+  const [undo, setUndo] = useState<{ events: GameEvent[]; noteText?: string } | null>(null);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const { run, busy, error } = useAction();
 
@@ -36,7 +37,7 @@ export function GameScreen({ gameId }: { gameId: string }) {
   // The undo card is an undo window, not a save step: the entry is already saved (D7).
   useEffect(() => {
     if (!undo) return;
-    const id = setTimeout(() => setUndo(null), 4000);
+    const id = setTimeout(() => setUndo(null), 5000);
     return () => clearTimeout(id);
   }, [undo]);
 
@@ -49,7 +50,7 @@ export function GameScreen({ gameId }: { gameId: string }) {
     run(async () => {
       const saved = await store.appendEvents(gameId, payloads);
       setOpen(null);
-      setUndo(saved);
+      setUndo({ events: saved });
     });
 
   const save = (payload: EventPayload) => {
@@ -73,7 +74,7 @@ export function GameScreen({ gameId }: { gameId: string }) {
   const writable = store.writable && state.status !== "final";
 
   return (
-    <main class="game">
+    <main class="game" onPointerDown={keepSayFocus} onMouseDown={keepSayFocus}>
       <Header title={`vs ${opponent}`} back="#/" />
 
       <section class="scorebar">
@@ -88,6 +89,31 @@ export function GameScreen({ gameId }: { gameId: string }) {
           {state.onIce.strength}
         </button>
       </section>
+
+      {writable && live && (
+        <SayBox
+          gameId={gameId}
+          context={() => ({
+            roster: active.map((p) => ({ playerId: p.playerId, number: p.number })),
+            lineup: state.lineup,
+            period: state.period,
+            intermission: state.intermission,
+          })}
+          onSaved={({ saved, result, text }) => {
+            const allNotes = saved.every((e) => e.payload.type === "OPP_NOTE" || e.payload.type === "NOTE");
+            setUndo({ events: saved, ...(result.opponentWords && !allNotes ? { noteText: text } : {}) });
+          }}
+        />
+      )}
+
+      {undo && <UndoCard gameId={gameId} events={undo.events} noteText={undo.noteText} num={num} run={run} onDone={() => setUndo(null)} />}
+
+      {store.writable && (
+        <>
+          <NeedsReview events={state.needsReview} num={num} run={run} onFix={(e, kind) => setOpen({ kind, edit: e })} />
+          <UnknownNumbers gameId={gameId} numbers={state.unknownNumbers.map((u) => u.number)} players={active} />
+        </>
+      )}
 
       {live && !wakeOk && <WakeTip />}
 
@@ -151,22 +177,6 @@ export function GameScreen({ gameId }: { gameId: string }) {
 
       <ErrorLine error={error} />
 
-      {undo && (
-        <div class="card undo">
-          <div>{undo.map((e) => <div key={e.id}>{describe(e.payload, num)}</div>)}</div>
-          <button
-            class="link"
-            onClick={() =>
-              run(async () => {
-                await store.setTapDeleted(undo[0]!.tapId, true);
-                setUndo(null);
-              })
-            }
-          >
-            ✕ Undo
-          </button>
-        </div>
-      )}
 
       {state.status === "final" && <BoxScore state={state} players={players} />}
 

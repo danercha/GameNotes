@@ -108,7 +108,15 @@ input, select, textarea {
 .entry { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .suggestion { border-color: var(--good); }
 .suggestion span { flex: 1; font-weight: 600; }
-.undo { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); justify-content: space-between; border-color: var(--good); z-index: 5; }
+/* Inline under the say box, so it stays above the open keyboard. */
+.undo { justify-content: space-between; border-color: var(--good); }
+.undo-lines { flex: 1; }
+.say form { display: flex; gap: 8px; }
+.say input { flex: 1; min-height: 60px; font-size: 18px; }
+.say button { min-width: 88px; }
+.review { display: flex; flex-direction: column; gap: 8px; }
+.review h2 { margin: 0; }
+.review .card button:not(.link) { flex: 1; }
 .events li { font-size: 15px; }
 .box { width: 100%; border-collapse: collapse; font-size: 14px; }
 .box th, .box td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }

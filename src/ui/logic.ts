@@ -117,18 +117,5 @@ export function visibleEvents(events: GameEvent[]): GameEvent[] {
   return [...events].sort((a, b) => b.seq - a.seq);
 }
 
-export const INFRACTIONS = [
-  "tripping",
-  "hooking",
-  "slashing",
-  "holding",
-  "interference",
-  "roughing",
-  "high-sticking",
-  "cross-checking",
-  "too many men",
-  "delay of game",
-  "boarding",
-  "unsportsmanlike",
-  "other",
-];
+export { INFRACTIONS } from "../parser/parse";
+
